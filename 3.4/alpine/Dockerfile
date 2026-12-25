@@ -1,38 +1,14 @@
 # Based on https://github.com/docker-library/haproxy/tree/72a69dca5d286aebc53216a719f850e93dadc065/3.4/alpine
 # See README.md for the differences.
 
-FROM alpine:3.25
-
-# runtime dependencies
-RUN set -eux; \
-	apk add --no-cache \
-# @system-ca: https://github.com/docker-library/haproxy/pull/216
-		ca-certificates \
-	;
-
-# roughly, https://git.alpinelinux.org/aports/tree/main/haproxy/haproxy.pre-install?h=3.12-stable
-RUN set -eux; \
-	addgroup --gid 99 --system haproxy; \
-	adduser \
-		--disabled-password \
-		--home /var/lib/haproxy \
-		--ingroup haproxy \
-		--no-create-home \
-		--system \
-		--uid 99 \
-		haproxy \
-	; \
-	mkdir /var/lib/haproxy; \
-	chown haproxy:haproxy /var/lib/haproxy
+FROM alpine:3.25 AS build
 
 ENV HAPROXY_VERSION 3.4.11
 ENV HAPROXY_URL https://www.haproxy.org/download/3.4/src/haproxy-3.4.11.tar.gz
 ENV HAPROXY_SHA256 1aa2b702e4a8a9ee59840cfc93ee267df0184b8d8405807c54795ef91972efb7
 
-# see https://sources.debian.net/src/haproxy/jessie/debian/rules/ for some helpful navigation of the possible "make" arguments
 RUN set -eux; \
-	\
-	apk add --no-cache --virtual .build-deps \
+	apk add --no-cache \
 # the Alpine gcc sets _FORTIFY_SOURCE=2 by default, but it has no effect without these headers
 		fortify-headers \
 		gcc \
@@ -43,8 +19,9 @@ RUN set -eux; \
 		openssl-dev \
 		pcre2-dev \
 		tar \
-	; \
-	\
+	;
+
+RUN set -eux; \
 	wget -O haproxy.tar.gz "$HAPROXY_URL"; \
 	echo "$HAPROXY_SHA256 *haproxy.tar.gz" | sha256sum -c; \
 	mkdir -p /usr/src/haproxy; \
@@ -65,23 +42,35 @@ RUN set -eux; \
 	\
 	nproc="$(getconf _NPROCESSORS_ONLN)"; \
 	eval "make -C /usr/src/haproxy -j '$nproc' all $makeOpts"; \
-	eval "make -C /usr/src/haproxy install-bin $makeOpts"; \
+	eval "make -C /usr/src/haproxy install-bin DESTDIR=/rootfs $makeOpts"; \
 	\
-	mkdir -p /usr/local/etc/haproxy; \
-	cp -R /usr/src/haproxy/examples/errorfiles /usr/local/etc/haproxy/errors; \
-	rm -rf /usr/src/haproxy; \
-	\
+	mkdir -p /rootfs/usr/local/etc/haproxy; \
+	cp -R /usr/src/haproxy/examples/errorfiles /rootfs/usr/local/etc/haproxy/errors
+
+# /rootfs becomes the final image: haproxy, the libraries it is linked to, and the CA certificates.
+# Installing them with apk keeps the package database, which vulnerability scanners rely on.
+RUN set -eux; \
 	runDeps="$( \
-		scanelf --needed --nobanner --format '%n#p' --recursive /usr/local \
+		scanelf --needed --nobanner --format '%n#p' --recursive /rootfs/usr/local \
 			| tr ',' '\n' \
 			| sort -u \
-			| awk 'system("[ -e /usr/local/lib/" $1 " ]") == 0 { next } { print "so:" $1 }' \
+			| sed 's/^/so:/' \
 	)"; \
-	apk add --no-network --virtual .haproxy-rundeps $runDeps; \
-	apk del --no-network .build-deps; \
+	apk add --root /rootfs --initdb --no-cache --no-scripts \
+		--keys-dir /etc/apk/keys \
+		--repositories-file /etc/apk/repositories \
+		ca-certificates-bundle \
+		$runDeps \
+	; \
 	\
-# smoke test
-	haproxy -v
+	echo 'haproxy:x:99:99:haproxy:/var/lib/haproxy:/sbin/nologin' > /rootfs/etc/passwd; \
+	echo 'haproxy:x:99:' > /rootfs/etc/group; \
+	mkdir -p /rootfs/var/lib/haproxy; \
+	chown 99:99 /rootfs/var/lib/haproxy
+
+FROM scratch
+
+COPY --from=build /rootfs /
 
 # https://www.haproxy.org/download/1.8/doc/management.txt
 # "4. Stopping and restarting HAProxy"
@@ -89,12 +78,11 @@ RUN set -eux; \
 # "graceful stop is triggered when the SIGUSR1 signal is sent to the haproxy process"
 STOPSIGNAL SIGUSR1
 
-COPY docker-entrypoint.sh /usr/local/bin/
-ENTRYPOINT ["docker-entrypoint.sh"]
-
 USER haproxy
 
 # https://github.com/docker-library/haproxy/issues/200
 WORKDIR /var/lib/haproxy
 
-CMD ["haproxy", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+# -W: master-worker mode, allows reloading with SIGUSR2
+# -db: stay in the foreground
+CMD ["haproxy", "-W", "-db", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]

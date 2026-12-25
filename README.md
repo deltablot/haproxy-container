@@ -19,6 +19,9 @@ It is used like the [official image](https://hub.docker.com/_/haproxy), with the
 - no Lua: `lua-load` and the other `lua-*` / `tune.lua.*` settings are rejected
 - no HTTP/3: `quic4@` and `quic6@` binds are rejected
 - no `socat`
+- no shell, `busybox` or `apk`: the image only contains HAProxy, the libraries it needs and the CA certificates,
+  so `podman exec` can only run `haproxy`
+- no entrypoint script: arguments replace the whole command, so write `haproxy -c -f <file>` and not `-c -f <file>`
 - `_FORTIFY_SOURCE=2` is effective, because `fortify-headers` is installed for the build
 - compiled with `-fstack-clash-protection` and `-ftrivial-auto-var-init=zero`
 

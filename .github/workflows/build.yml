@@ -52,6 +52,12 @@ jobs:
           grep -qE "^HAProxy version ${VERSION//./\\.}[- ]" <<< "$output"
           grep -qF " -LUA " <<< "$output"
           grep -qF " -QUIC " <<< "$output"
+          # the image must not contain a shell or a package manager
+          container="$(docker create "$IMAGE:$VERSION-alpine")"
+          files="$(docker export "$container" | tar -t)"
+          docker rm "$container"
+          grep -qx "usr/local/sbin/haproxy" <<< "$files"
+          if grep -E "(^|/)(busybox|sh|apk)$" <<< "$files"; then exit 1; fi
 
       - name: Push
         env:
