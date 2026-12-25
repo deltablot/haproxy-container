@@ -41,13 +41,13 @@ jobs:
       - name: Build
         run: |
           docker build --pull --no-cache \
-            --tag "$IMAGE:$VERSION-alpine" \
-            --tag "$IMAGE:${VERSION%.*}-alpine" \
+            --tag "$IMAGE:$VERSION-scratch" \
+            --tag "$IMAGE:${VERSION%.*}-scratch" \
             "$CONTEXT"
 
       - name: Test
         run: |
-          output="$(docker run --rm "$IMAGE:$VERSION-alpine" haproxy -vv)"
+          output="$(docker run --rm "$IMAGE:$VERSION-scratch" haproxy -vv)"
           echo "$output"
           grep -qE "^HAProxy version ${VERSION//./\\.}[- ]" <<< "$output"
           grep -qF " -LUA " <<< "$output"
