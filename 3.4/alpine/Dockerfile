@@ -1,8 +1,5 @@
-#
-# NOTE: THIS DOCKERFILE IS GENERATED VIA "apply-templates.sh"
-#
-# PLEASE DO NOT EDIT IT DIRECTLY.
-#
+# Based on https://github.com/docker-library/haproxy/tree/72a69dca5d286aebc53216a719f850e93dadc065/3.4/alpine
+# See README.md for the differences.
 
 FROM alpine:3.25
 
@@ -11,8 +8,6 @@ RUN set -eux; \
 	apk add --no-cache \
 # @system-ca: https://github.com/docker-library/haproxy/pull/216
 		ca-certificates \
-# https://github.com/docker-library/haproxy/issues/59#issuecomment-3418639873
-		socat \
 	;
 
 # roughly, https://git.alpinelinux.org/aports/tree/main/haproxy/haproxy.pre-install?h=3.12-stable
@@ -38,15 +33,15 @@ ENV HAPROXY_SHA256 1aa2b702e4a8a9ee59840cfc93ee267df0184b8d8405807c54795ef91972e
 RUN set -eux; \
 	\
 	apk add --no-cache --virtual .build-deps \
+# the Alpine gcc sets _FORTIFY_SOURCE=2 by default, but it has no effect without these headers
+		fortify-headers \
 		gcc \
 		libc-dev \
 		linux-headers \
-		lua5.4-dev \
 		make \
 		openssl \
 		openssl-dev \
 		pcre2-dev \
-		readline-dev \
 		tar \
 	; \
 	\
@@ -59,16 +54,13 @@ RUN set -eux; \
 	makeOpts=' \
 		TARGET=linux-musl \
 		USE_GETADDRINFO=1 \
-		USE_LUA=1 LUA_INC=/usr/include/lua5.4 LUA_LIB=/usr/lib/lua5.4 \
 		USE_OPENSSL=1 \
 		USE_PCRE2=1 USE_PCRE2_JIT=1 \
 		USE_PROMEX=1 \
 		# https://github.com/haproxy/haproxy/blob/a203ce685464988afbd92c8a376fcafae9bab5b5/INSTALL#L368-L373
 		USE_PTHREAD_EMULATION=1 \
-		# https://www.haproxy.com/blog/announcing-haproxy-3-2#quic-protocol
-		# [in 3.2] QUIC TLS API was ported to OpenSSL 3.5
-		# Openssl 3.5+ is available on Debian Trixie and Alpine 3.22 and newer
-		USE_QUIC=1 \
+		# not enabled by default in the Alpine gcc, unlike PIE, stack protector and full RELRO
+		CFLAGS="-fstack-clash-protection -ftrivial-auto-var-init=zero" \
 	'; \
 	\
 	nproc="$(getconf _NPROCESSORS_ONLN)"; \

@@ -5,7 +5,7 @@ on:
     # every hour; off the full hour, when GitHub's scheduler is most loaded
     - cron: "17 * * * *"
   push:
-    branches: [main]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -50,6 +50,8 @@ jobs:
           output="$(docker run --rm "$IMAGE:$VERSION-alpine" haproxy -vv)"
           echo "$output"
           grep -qE "^HAProxy version ${VERSION//./\\.}[- ]" <<< "$output"
+          grep -qF " -LUA " <<< "$output"
+          grep -qF " -QUIC " <<< "$output"
 
       - name: Push
         env:
