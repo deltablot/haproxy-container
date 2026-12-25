@@ -1,0 +1,60 @@
+name: build
+
+on:
+  schedule:
+    # every hour; off the full hour, when GitHub's scheduler is most loaded
+    - cron: "17 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  alpine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CONTEXT: 3.4/alpine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Dockerfile is the only place where the version is set
+      - name: Compute image name and version
+        run: |
+          version="$(awk '$1 == "ENV" && $2 == "HAPROXY_VERSION" { print $3 }' "$CONTEXT/Dockerfile")"
+          [[ "$version" =~ ^3\.4\.[0-9]+$ ]] || { echo "::error::unexpected version '$version'"; exit 1; }
+          {
+            echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/haproxy"
+            echo "VERSION=$version"
+          } >> "$GITHUB_ENV"
+
+      # --pull and --no-cache: pick up the latest Alpine base and packages on every run
+      - name: Build
+        run: |
+          docker build --pull --no-cache \
+            --tag "$IMAGE:$VERSION-alpine" \
+            --tag "$IMAGE:${VERSION%.*}-alpine" \
+            "$CONTEXT"
+
+      - name: Test
+        run: |
+          output="$(docker run --rm "$IMAGE:$VERSION-alpine" haproxy -vv)"
+          echo "$output"
+          grep -qE "^HAProxy version ${VERSION//./\\.}[- ]" <<< "$output"
+
+      - name: Push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION-alpine"
+          docker push "$IMAGE:${VERSION%.*}-alpine"
