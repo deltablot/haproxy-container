@@ -53,7 +53,7 @@ jobs:
           grep -qF " -LUA " <<< "$output"
           grep -qF " -QUIC " <<< "$output"
           # the image must not contain a shell or a package manager
-          container="$(docker create "$IMAGE:$VERSION-alpine")"
+          container="$(docker create "$IMAGE:$VERSION-scratch")"
           files="$(docker export "$container" | tar -t)"
           docker rm "$container"
           grep -qx "usr/local/sbin/haproxy" <<< "$files"
@@ -64,5 +64,5 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$VERSION-alpine"
-          docker push "$IMAGE:${VERSION%.*}-alpine"
+          docker push "$IMAGE:$VERSION-scratch"
+          docker push "$IMAGE:${VERSION%.*}-scratch"
